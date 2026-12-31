@@ -136,6 +136,6 @@ export type { AgentEvent, AgentEventType } from "./agent/events";
 export * from "./types";
 export { annotationPending, currentDocument, profileText, visitedConcepts, visitedDocuments, type RabbitholeState, type Store } from "./store";
 export { blockText, documentText, DEMO_EXPLAIN_MS, DEMO_STEP_MS } from "./reader";
-export { GITHUB_URL } from "./about";
+export { GITHUB_REPO, GITHUB_URL } from "./about";
 export { segments, strip, scopedId, slug, type Segment } from "./content/markers";
 export { DEMO_SUGGESTIONS } from "./seed/canned";

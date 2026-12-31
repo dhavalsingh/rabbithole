@@ -4,7 +4,7 @@
 
 Dense documents are hard to read, even in your own field. Research papers, articles, lab results, tax forms, unfamiliar code. Rabbithole lets you zoom in on the parts you don't understand and the explaining is done by your personal assistant aware about your context.
 
-Try at - https://rabbithole.tushar.ai/
+[Open RabbitHole](https://rabbithole.dsdev.in/). This is a fork of [Tushar Tripathi's RabbitHole](https://github.com/triptu/rabbithole).
 
 ## Where RabbitHole fits
 
@@ -90,8 +90,10 @@ Reader model the agent writes to — notes on how you like things explained
 bun install        # dependencies
 bun dev            # dev server with hot reload (serves index.html for every route)
 bun test           # sdk tests (markers, seed data, duplex round trip against a fake modelContext)
-bun run build      # production bundle → dist/ (what Vercel deploys; vercel.json rewrites all routes to index.html)
+bun run build      # production bundle → dist/
 ```
+
+Pushes to `main` run the tests and deploy `dist/` to GitHub Pages. The Pages workflow copies the app to `404.html` so the router can open saved `/read/` links.
 
 Without a WebMCP browser, open the agent drawer (the "agent" pill) and run the mock agent: it answers events through the same duplex tools a real agent would use, so every flow can be exercised locally. "Watch the agent read with me" on the home page is a scripted walkthrough of what a linked agent does.
 

@@ -4,6 +4,11 @@ devpost.md
 node_modules
 build
 dist
+.vercel/
+.env*
+!.env.example
+*.pem
+*.key
 
 # local screenshots / browser tooling
 .playwright-mcp

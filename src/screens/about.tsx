@@ -3,7 +3,7 @@
  */
 import { Link } from "react-router";
 import { GithubIcon } from "@/components/icons";
-import { GITHUB_URL } from "@/sdk";
+import { GITHUB_REPO, GITHUB_URL } from "@/sdk";
 import whereItFits from "@/public/where-it-fits.png";
 
 const P = ({ children }: { children: React.ReactNode }) => <p className="m-0 text-[14px] leading-[1.7] text-ink-3 [text-wrap:pretty]">{children}</p>;
@@ -102,7 +102,7 @@ export function About() {
 
         <div className="mt-6 flex items-center gap-4 text-[12.5px]">
           <a href={GITHUB_URL} target="_blank" rel="noopener" className="flex items-center gap-1.5 text-slate no-underline hover:text-accent">
-            <GithubIcon /> github.com/triptu/rabbithole
+            <GithubIcon /> {GITHUB_REPO}
           </a>
           <Link to="/" className="text-slate no-underline hover:text-accent">
             Start reading

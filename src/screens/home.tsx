@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel, useReader, useStoreShallow } from "@/hooks";
-import { DEMO_SUGGESTIONS, GITHUB_URL, visitedDocuments } from "@/sdk";
+import { DEMO_SUGGESTIONS, GITHUB_REPO, GITHUB_URL, visitedDocuments } from "@/sdk";
 
 export function Home() {
   const reader = useReader();
@@ -32,7 +32,7 @@ export function Home() {
           </Link>{" "}
           and on{" "}
           <a href={GITHUB_URL} target="_blank" rel="noopener" className="text-slate underline decoration-dotted underline-offset-[3px] hover:text-accent">
-            Github
+            GitHub
           </a>
         </p>
 
@@ -100,7 +100,7 @@ export function Home() {
 
         <div className="mt-10 flex items-center gap-4 text-[11.5px] text-faint">
           <a href={GITHUB_URL} target="_blank" rel="noopener" className="flex items-center gap-1.5 text-faint no-underline hover:text-accent">
-            <GithubIcon size={13} /> triptu/rabbithole
+            <GithubIcon size={13} /> {GITHUB_REPO}
           </a>
           <Link to="/about" className="text-faint no-underline hover:text-accent">
             about
