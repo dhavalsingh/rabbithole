@@ -15,7 +15,8 @@ export function Reader({ agentOpen }: { agentOpen: boolean }) {
   const { docId = "" } = useParams();
   const reader = useReader();
   const navigate = useNavigate();
-  const doc = useStore((s) => s.library.documents[docId]);
+  const domain = useStore((s) => s.library.documents[docId]?.domain);
+  const current = useStore((s) => s.session.docId === docId);
   const loading = useStore((s) => (s.session.loading?.docId === docId ? s.session.loading : null));
 
   // reload / deep link: make this document current
@@ -24,9 +25,8 @@ export function Reader({ agentOpen }: { agentOpen: boolean }) {
     if (!reader.open(docId)) navigate("/", { replace: true });
   }, [docId, reader, navigate]);
 
-  if (loading) return <Stepper loading={loading} domain={doc?.domain} />;
-  if (!doc) return null;
-  return <Panes agentOpen={agentOpen} />;
+  if (loading) return <Stepper loading={loading} domain={domain} />;
+  return current ? <Panes agentOpen={agentOpen} /> : null;
 }
 
 const DEMO_STEPS = ["finding words beyond your top-2000", "tuning explanations to you"];
@@ -61,7 +61,7 @@ function Panes({ agentOpen }: { agentOpen: boolean }) {
   const reader = useReader();
   const doc = useStore((s) => (s.session.docId ? s.library.documents[s.session.docId] : undefined));
   const panes = useStoreShallow((s) => s.session.panes);
-  const { scrollerRef, onScroll, goPane, geometry, strips } = useSlidingPanes(panes.length);
+  const { scrollerRef, onScroll, goPane, geometry, covered, single } = useSlidingPanes(panes.length);
   const { onMouseUp } = useSelectionCapture();
 
   if (!doc) return null;
@@ -75,30 +75,19 @@ function Panes({ agentOpen }: { agentOpen: boolean }) {
           reader.select(null);
         }}
         onMouseUp={onMouseUp}
-        className="rh-scroller relative flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+        className={`rh-scroller relative flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-paper ${single ? "snap-x snap-mandatory" : ""} ${agentOpen ? "lg:mr-drawer" : ""}`}
       >
-        <ArticlePane doc={doc} geometry={geometry(0)} stripVisible={strips[0] ?? false} onStrip={() => goPane(0)} />
+        <ArticlePane key={doc.id} doc={doc} showOutline={!single && !panes.length} geometry={geometry(0)} stripVisible={covered(0)} onStrip={() => goPane(0)} />
         {panes.map((p, j) => (
           <ConceptPane
             key={p.conceptId}
             pane={p}
             index={j}
             geometry={geometry(j + 1)}
-            stripVisible={strips[j + 1] ?? false}
+            stripVisible={covered(j + 1)}
             onStrip={() => goPane(j + 1)}
           />
         ))}
-        {panes.length === 0 ? (
-          <div className="flex min-w-[280px] flex-1 items-center justify-center">
-            <div className="text-center text-[13px] leading-[1.7] text-faint">
-              click a <span className="rh-term">dotted term</span>
-              <br />a pane slides in here →
-            </div>
-          </div>
-        ) : (
-          <div className="min-w-spine flex-1" />
-        )}
-        {agentOpen && <div className="w-drawer flex-none" />}
       </div>
       <SelectionPopover />
     </>

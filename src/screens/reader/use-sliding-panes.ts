@@ -1,92 +1,54 @@
-/**
- * Andy-Matuschak-style sliding panes: every pane is PANE_W wide and `position:
- * sticky`; scrolling stacks left-passed panes as spines at the left edge (left =
- * i*SPINE_W) and not-yet-reached panes as spines at the right edge
- * (right = (n-i)*SPINE_W - PANE_W, negative = overhang). Index 0 is the article.
- */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "@/hooks";
 
-/** keep in step with --spacing-pane / --spacing-spine in styles/globals.css */
-export const PANE_W = 620;
-export const SPINE_W = 46;
-
 export interface PaneGeometry {
-  left: number;
-  right: number;
-  z: number;
+  width: number;
+  left?: number;
+  right?: number;
+  zIndex: number;
 }
 
 export function useSlidingPanes(paneCount: number) {
-  const n = paneCount + 1; // + the article
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [scrollL, setScrollL] = useState(0);
-  const [viewW, setViewW] = useState(1280);
+  const [viewW, setViewW] = useState(() => window.innerWidth);
   const reveal = useStore((s) => s.session.reveal);
 
-  // viewport width follows the element, not the window (the agent drawer eats space)
   useLayoutEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    setViewW(el.clientWidth);
-    const ro = new ResizeObserver(() => setViewW(el.clientWidth));
+    const el = scrollerRef.current!;
+    const measure = () => setViewW(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const onScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    setScrollL(e.currentTarget.scrollLeft);
-  }, []);
+  // On narrow screens each page gets the full width and swipes independently.
+  // Wider screens keep the stacked title strips and fit a pair side by side.
+  const single = viewW < 960;
+  const spine = single ? 0 : 46;
+  const pairWidth = viewW - (paneCount - 1) * spine;
+  const width = single || !paneCount ? viewW : Math.min(740, Math.max(420, Math.floor(pairWidth / 2)));
+  const goPane = useCallback((i: number) => {
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollerRef.current?.scrollTo({ left: i * (width - spine), behavior: reduced ? "instant" : "smooth" });
+  }, [width, spine]);
 
-  /**
-   * Eased scroll. "end" re-reads the maximum every frame, so a pane that is still
-   * laying out cannot leave the strip short of the right edge.
-   */
-  const tween = useCallback((target: number | "end") => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const from = el.scrollLeft;
-    const resolve = () => {
-      const max = el.scrollWidth - el.clientWidth;
-      return Math.max(0, Math.min(target === "end" ? max : target, max));
-    };
-    if (resolve() === from) return;
-    const dur = 380;
-    const t0 = performance.now();
-    const ease = (x: number) => 1 - (1 - x) ** 3;
-    const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / dur);
-      el.scrollLeft = from + (resolve() - from) * ease(k);
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }, []);
-
-  /** scroll so pane i (0 = article) is fully open */
-  const goPane = useCallback((i: number) => tween(i * (PANE_W - SPINE_W)), [tween]);
-  const scrollToEnd = useCallback(() => tween("end"), [tween]);
-
-  // the sdk asks to reveal a pane: a new (last) pane slides the strip to its end, an
-  // existing one is scrolled into place — exactly like the prototype
   useEffect(() => {
-    if (!reveal) return;
-    const t = setTimeout(() => (reveal.index >= paneCount - 1 ? scrollToEnd() : goPane(reveal.index + 1)), 80);
-    return () => clearTimeout(t);
-  }, [reveal, paneCount, goPane, scrollToEnd]);
+    if (reveal) goPane(Math.min(reveal.index + 1, paneCount));
+  }, [reveal, paneCount, goPane]);
 
-  const geometry = (i: number): PaneGeometry => ({ left: i * SPINE_W, right: (n - i) * SPINE_W - PANE_W, z: i + 1 });
+  const geometry = (i: number): PaneGeometry => ({
+    width,
+    left: single ? undefined : i * spine,
+    right: single ? undefined : (paneCount + 1 - i) * spine - width,
+    zIndex: i + 1,
+  });
+  const covered = (i: number) => {
+    if (single || !paneCount) return false;
+    const x = i * width - scrollL;
+    return (i < paneCount && x + width <= (i + 1) * spine + 6) || x >= viewW - (paneCount + 1 - i) * spine + 2;
+  };
 
-  /**
-   * A pane shows its vertical title only when another pane covers it down to its
-   * spine, or it is pinned as a spine at the right edge.
-   */
-  const xs: { natural: number; x: number; max: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const natural = i * PANE_W - scrollL;
-    const max = viewW - (n - i) * SPINE_W;
-    xs.push({ natural, x: Math.max(i * SPINE_W, Math.min(natural, max)), max });
-  }
-  const strips = xs.map((m, i) => (i + 1 < n && xs[i + 1]!.x <= m.x + SPINE_W + 6) || m.natural >= m.max + 2);
-
-  return { scrollerRef, onScroll, goPane, geometry, strips };
+  return { scrollerRef, single, goPane, geometry, covered, onScroll: (e: React.UIEvent<HTMLDivElement>) => setScrollL(e.currentTarget.scrollLeft) };
 }

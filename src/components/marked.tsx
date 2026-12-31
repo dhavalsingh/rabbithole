@@ -24,8 +24,23 @@ export function Marked({ text, fromIndex = -1, context }: { text: string; fromIn
         ) : (
           <span
             key={i}
-            className="rh-term"
-            onClick={() => reader.openConcept({ conceptId: sg.conceptId, label: sg.label, fromIndex, context: ctx })}
+            className="rh-term scroll-my-6"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.currentTarget.click();
+              }
+            }}
+            onClick={(e) => {
+              const term = e.currentTarget;
+              reader.openConcept({ conceptId: sg.conceptId, label: sg.label, fromIndex, context: ctx });
+              requestAnimationFrame(() => {
+                const options = { block: "nearest", inline: "nearest", container: "nearest" } as const;
+                term.scrollIntoView(options);
+              });
+            }}
           >
             {sg.text}
           </span>

@@ -1,53 +1,141 @@
-import { StatusDot } from "@/components/icons";
-import { useStore } from "@/hooks";
-import { annotationPending, type Document } from "@/sdk";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useReader, useStore } from "@/hooks";
+import { annotationPending, blockText, type Document } from "@/sdk";
 import { Blocks } from "./blocks";
-import { PANE_W, type PaneGeometry } from "./use-sliding-panes";
+import type { PaneGeometry } from "./use-sliding-panes";
 
-/** The leftmost, sticky pane: the document itself. */
+/** The section list yields its space to the concept trail. */
 export function ArticlePane({
   doc,
   geometry,
+  showOutline,
   stripVisible,
   onStrip,
 }: {
   doc: Document;
   geometry: PaneGeometry;
+  showOutline: boolean;
   stripVisible: boolean;
   onStrip: () => void;
 }) {
+  const concepts = useStore((s) => s.library.concepts);
+  const sections = useMemo(() => doc.blocks.flatMap((b) =>
+    b.type === "heading" ? [{ label: blockText(b, (id) => concepts[id]?.label), level: b.level }] : []
+  ), [doc.blocks, concepts]);
+  const pane = useRef<HTMLDivElement>(null);
+  const currentLink = useRef<HTMLButtonElement>(null);
+  const [active, setActive] = useState(0);
+  const outline = showOutline && sections.length > 0;
+  const menu = !outline && sections.length > 0;
+
+  useLayoutEffect(() => {
+    const el = pane.current!;
+    const headings = Array.from(el.querySelectorAll("h2"));
+    const update = () => {
+      if (el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return setActive(headings.length);
+      const top = el.getBoundingClientRect().top + 48;
+      const next = headings.findIndex((h) => h.getBoundingClientRect().top > top);
+      setActive(next < 0 ? headings.length : next);
+    };
+    update();
+    el.addEventListener("scroll", update);
+    return () => el.removeEventListener("scroll", update);
+  }, [sections, menu]);
+
+  // Save the paragraph and its offset rather than a page percentage. Image heights
+  // and line breaks change when reopening an article or making room for a pane.
+  useLayoutEffect(() => {
+    const el = pane.current!;
+    const key = `rabbithole:place:${doc.id}`;
+    const blocks = el.querySelector(".rh-blocks")!.children;
+    const save = () => {
+      const top = el.getBoundingClientRect().top;
+      const i = Array.from(blocks).findIndex((b) => b.getBoundingClientRect().bottom > top);
+      if (i < 0) return;
+      const offset = blocks[i]!.getBoundingClientRect().top - top;
+      try { sessionStorage.setItem(key, JSON.stringify([i, offset])); } catch { /* storage disabled */ }
+    };
+    try {
+      const [i, offset] = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+      const target = blocks[i];
+      if (target) el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+    } catch { /* storage disabled */ }
+    window.addEventListener("pagehide", save);
+    return () => {
+      save();
+      window.removeEventListener("pagehide", save);
+    };
+  }, [doc.id, geometry.width]);
+
+  useEffect(() => {
+    currentLink.current?.scrollIntoView({ block: "nearest" });
+  }, [active, outline]);
+
+  function jump(index: number) {
+    const el = pane.current!;
+    if (index === 0) el.scrollTop = 0;
+    else el.querySelectorAll("h2")[index - 1]?.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+
   return (
-    <div
-      className="sticky flex flex-none border-r border-line bg-paper shadow-[0_0_24px_rgba(23,26,38,.08)]"
-      style={{ width: PANE_W, left: 0, right: geometry.right, zIndex: geometry.z }}
-    >
+    <div className="sticky flex flex-none snap-start justify-center bg-paper" style={geometry}>
       <Spine label={doc.title} visible={stripVisible} onClick={onStrip} tone="muted" />
-      <div data-pane={-1} className="box-border h-full min-w-0 flex-1 overflow-auto px-12 py-10">
-        <div className="font-mono text-[10.5px] text-faint">{doc.meta}</div>
-        <h1 className="mt-3 mb-6 font-serif text-[31px] font-medium text-ink">{doc.title}</h1>
-        <MarkingStatus doc={doc} />
-        <Blocks blocks={doc.blocks} />
+      <div className="flex min-w-0 max-w-[750px] flex-1 flex-col">
+        {menu && (
+          <label className="flex items-center gap-3 border-b border-line px-[clamp(20px,5%,40px)] text-sm text-slate">
+            <span className="font-semibold text-accent">Sections</span>
+            <select
+              aria-label="Jump to section"
+              className="min-w-0 flex-1 truncate bg-paper py-3 text-base"
+              value={active}
+              onChange={(e) => jump(Number(e.target.value))}
+            >
+              <option value={0}>Introduction</option>
+              {sections.map((s, i) => <option key={i} value={i + 1}>{s.label}</option>)}
+            </select>
+          </label>
+        )}
+        <div ref={pane} data-pane={-1} className="relative flex-1 overflow-auto px-[clamp(20px,5%,40px)] pt-10 pb-16">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] text-slate">
+            <span className="font-semibold wrap-anywhere">{doc.meta}</span>
+            <AgentHint doc={doc} />
+          </div>
+          <h1 className="mt-3 mb-7 font-serif text-[36px] leading-[1.12] font-semibold tracking-tight text-balance wrap-anywhere text-ink">{doc.title}</h1>
+          <Blocks blocks={doc.blocks} />
+        </div>
       </div>
+      {outline && (
+        <nav aria-label="In this article" className="my-10 flex w-[268px] flex-col pr-5 pl-3">
+          <h2 className="mb-4 text-[15px] font-bold">In this article</h2>
+          <div className="overflow-y-auto overscroll-contain">
+            {[{ label: "Introduction", level: 1 }, ...sections].map((s, i) => (
+              <button
+                key={i}
+                ref={i === active ? currentLink : undefined}
+                aria-current={i === active ? "location" : undefined}
+                onClick={() => jump(i)}
+                className={`block w-full border-l-2 border-line py-2 pr-3 text-left leading-snug wrap-anywhere text-slate hover:bg-bg hover:text-ink focus-visible:-outline-offset-2 aria-[current=location]:border-accent aria-[current=location]:text-accent ${s.level > 2 ? "pl-7 text-[13px]" : "pl-4 text-sm font-medium"}`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
 
-/**
- * While the agent decides which words to highlight the text is already readable;
- * this line says what is happening (and what to do if no agent is linked).
- */
-function MarkingStatus({ doc }: { doc: Document }) {
+function AgentHint({ doc }: { doc: Document }) {
+  const reader = useReader();
   const pending = useStore((s) => annotationPending(s, doc.id));
-  const link = useStore((s) => (s.agent.mock ? "polling" : s.agent.link));
+  const connected = useStore((s) => s.agent.mock || s.agent.link === "polling");
   if (!pending || doc.annotated) return null;
-  const waiting = link !== "polling";
+  if (connected) return <span>Finding terms…</span>;
   return (
-    <div className="-mt-3 mb-5 flex items-center gap-2 font-mono text-[10.5px] text-muted">
-      <StatusDot breathe={!waiting} tone={waiting ? "idle" : "accent"} size={6} />
-      <span className={waiting ? "" : "animate-pulse-soft"}>
-        {waiting ? "no agent polling yet — terms get highlighted once one joins (see the agent pill)" : "finding words beyond your top-2000…"}
-      </span>
-    </div>
+    <button className="text-accent hover:underline" onClick={() => reader.setDrawerOpen(true)}>
+      Connect an agent for highlights
+    </button>
   );
 }
 

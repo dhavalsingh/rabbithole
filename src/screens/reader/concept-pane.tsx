@@ -10,7 +10,7 @@ import { BareInput } from "@/components/ui/input";
 import { useReader, useStore, useTicker } from "@/hooks";
 import type { Pane } from "@/sdk";
 import { Spine } from "./article-pane";
-import { PANE_W, type PaneGeometry } from "./use-sliding-panes";
+import type { PaneGeometry } from "./use-sliding-panes";
 
 const PHRASES = ["reading around it…", "checking what you already know…", "finding the right analogy…"];
 const SLOW_AFTER_MS = 6000;
@@ -36,18 +36,19 @@ export function ConceptPane({
 
   return (
     <div
-      className="sticky flex flex-none animate-pane-in border-r border-line bg-paper-2 shadow-[-12px_0_24px_rgba(23,26,38,.08)]"
-      style={{ width: PANE_W, left: geometry.left, right: geometry.right, zIndex: geometry.z }}
+      className="sticky flex flex-none snap-start animate-pane-in border-r border-line bg-paper-2 shadow-[-12px_0_24px_rgba(23,26,38,.08)]"
+      style={geometry}
     >
       <Spine label={label} visible={stripVisible} onClick={onStrip} tone="accent" />
-      <div data-pane={index} className="box-border h-full min-w-0 flex-1 overflow-auto px-9 pt-[26px] pb-8">
+      <div data-pane={index} className="box-border h-full min-w-0 flex-1 overflow-auto wrap-anywhere px-5 pt-[26px] pb-8 sm:px-9">
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 min-w-0 flex-1 text-[21px] font-bold tracking-[-0.01em] text-ink">{label}</h2>
           <button onClick={() => reader.toggleConceptBookmark(pane.conceptId)} title="Bookmark this concept" className="flex border-none bg-transparent p-1">
             <BookmarkIcon on={concept?.bookmarked ?? false} />
           </button>
-          <button onClick={() => reader.popTo(index)} className="border-none bg-transparent px-1 py-0.5 text-[15px] text-faint">
-            ×
+          <button aria-label="Close concept" onClick={() => reader.popTo(index)} className="h-9 min-w-9 rounded-md text-slate hover:bg-panel">
+            <span className="text-sm font-semibold min-[960px]:hidden">{index ? "Back" : "Article"}</span>
+            <span className="text-xl max-[960px]:hidden">×</span>
           </button>
         </div>
 
