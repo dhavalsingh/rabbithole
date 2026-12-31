@@ -97,7 +97,11 @@ export function ArticlePane({
         )}
         <div ref={pane} data-pane={-1} className="relative flex-1 overflow-auto px-[clamp(20px,5%,40px)] pt-10 pb-16">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] text-slate">
-            <span className="font-semibold wrap-anywhere">{doc.meta}</span>
+            {doc.source === "url" ? (
+              <a href={`https://${doc.url}`} target="_blank" rel="noreferrer" className="font-semibold wrap-anywhere underline decoration-dotted underline-offset-4 hover:text-accent">
+                {doc.meta} ↗
+              </a>
+            ) : <span className="font-semibold wrap-anywhere">{doc.meta}</span>}
             <AgentHint doc={doc} />
           </div>
           <h1 className="mt-3 mb-7 font-serif text-[36px] leading-[1.12] font-semibold tracking-tight text-balance wrap-anywhere text-ink">{doc.title}</h1>

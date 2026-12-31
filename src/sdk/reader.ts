@@ -12,7 +12,7 @@
 import type { Agent } from "./agent/agent";
 import type { ReaderContext } from "./agent/events";
 import { parseAnnotateResult, parseElaborateResult, parseShortResult, type AnnotatedTerm } from "./agent/events";
-import { displayUrl, domainOf, fetchReadable, looksLikeUrl, normalizeUrl, type Readable } from "./content/fetch";
+import { displayUrl, domainOf, fetchReadable, looksLikeUrl, normalizeUrl } from "./content/fetch";
 import { countMarkers, markTerms, phraseLabel, scopedId, slug, strip } from "./content/markers";
 import { parseSource, sourceText } from "./content/source";
 import { newId, profileText, type Mutators, type Store } from "./store";
@@ -29,7 +29,7 @@ export interface ReaderDeps {
   mutators: Mutators;
   agent: Agent;
   /** injectable for tests */
-  fetchText?: (url: string) => Promise<Readable>;
+  fetchText?: typeof fetchReadable;
 }
 
 export type Reader = ReturnType<typeof createReader>;
@@ -78,7 +78,10 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     }, ms);
     timers.add(t);
   };
+  let pendingFetch: AbortController | null = null;
   const clearTimers = () => {
+    pendingFetch?.abort();
+    pendingFetch = null;
     for (const t of timers) clearTimeout(t);
     timers.clear();
   };
@@ -122,35 +125,39 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
    * which terms to highlight (document.annotate). Returns the document id the UI
    * should navigate to, or null when nothing was submitted / the fetch failed.
    */
-  async function openInput(raw: string): Promise<string | null> {
+  async function openInput(raw: string, onError: (message: string) => void = toast): Promise<string | null> {
     const value = raw.trim();
     if (!value) return null;
-    const demo = guessDemo(value);
+    const isUrl = looksLikeUrl(value);
+    const demo = !isUrl && guessDemo(value);
     if (demo && get().library.documents[demo]) {
       open(demo);
       return demo;
     }
-    if (!looksLikeUrl(value)) return openText({ text: value });
+    if (!isUrl) return openText({ text: value });
 
     const url = normalizeUrl(value);
     const docId = newId("d");
     clearTimers();
-    m.setSession({ docId, panes: [], selection: null, reveal: null });
-    m.setLoading({ docId, step: 0, live: true, startedAt: Date.now() });
+    const controller = new AbortController();
+    pendingFetch = controller;
+    m.setSession({ docId, panes: [], selection: null, reveal: null, loading: { docId, step: 0, live: true, startedAt: Date.now() } });
     try {
-      const fetched = await fetchText(url);
-      if (get().session.loading?.docId !== docId) return docId; // the reader moved on
+      const fetched = await fetchText(url, { signal: controller.signal });
+      if (get().session.loading?.docId !== docId) return null; // the reader moved on
       const parsed = parseSource(fetched.text);
       if (!parsed.blocks.length) throw new Error("the page came back without readable text");
-      createDocument({ id: docId, title: parsed.title ?? displayUrl(url), url, blocks: parsed.blocks, source: "url" });
+      createDocument({ id: docId, title: fetched.title ?? parsed.title ?? displayUrl(url), url, blocks: parsed.blocks, source: "url" });
       m.setLoading(null);
       return docId;
-    } catch (e) {
-      if (get().session.loading?.docId === docId) {
+    } catch {
+      if (!controller.signal.aborted && get().session.loading?.docId === docId) {
         m.setSession({ docId: null, loading: null });
-        toast(`Couldn’t read that page (${(e as Error).message}). Paste the text instead, or ask your agent to open it.`);
+        onError("Couldn’t open this link. Try again or paste the article text.");
       }
       return null;
+    } finally {
+      if (pendingFetch === controller) pendingFetch = null;
     }
   }
 

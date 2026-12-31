@@ -72,17 +72,27 @@ function Boot() {
  * way inside <Reader/>.
  */
 function useRouteSync() {
+  const reader = useReader();
+  const importing = useStore((s) => s.session.loading?.live);
   const docId = useStore((s) => s.session.docId);
   const navigate = useNavigate();
   const location = useLocation();
   const prev = useRef(docId);
+  const pending = useRef<string | null>(null);
   useEffect(() => {
+    // Keep the form and its drafts until the article is ready. Leaving Home cancels the pending import.
+    if (importing && location.pathname === "/") {
+      pending.current = docId;
+      return;
+    }
+    if (importing && pending.current === docId) return reader.close();
+    pending.current = null;
     if (docId === prev.current) return;
     prev.current = docId;
     const onReader = location.pathname.startsWith("/read/");
     if (docId && location.pathname !== `/read/${docId}`) navigate(`/read/${docId}`);
     else if (!docId && onReader) navigate("/");
-  }, [docId, location.pathname, navigate]);
+  }, [docId, importing, location.pathname, navigate, reader]);
 }
 
 /** Esc / Backspace outside an input closes the rightmost pane. */
@@ -108,11 +118,10 @@ function usePaneKeys() {
 /** `/#trail=…` links: open the shared document and replay its panes. */
 function useSharedTrail(booted: boolean) {
   const reader = useReader();
-  const navigate = useNavigate();
+  const { hash } = useLocation();
   useEffect(() => {
     if (!booted || !location.hash.includes("trail=")) return;
-    const hash = location.hash;
-    history.replaceState(null, "", location.pathname);
-    void reader.openSharedTrail(hash).then((docId) => docId && navigate(`/read/${docId}`));
-  }, [booted, reader, navigate]);
+    history.replaceState(history.state, "", location.pathname);
+    void reader.openSharedTrail(hash);
+  }, [booted, hash, reader]);
 }

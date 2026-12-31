@@ -1,25 +1,28 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { GithubIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { dateLabel, useReader, useStoreShallow } from "@/hooks";
+import { dateLabel, useReader, useStore, useStoreShallow } from "@/hooks";
 import { DEMO_SUGGESTIONS, GITHUB_REPO, GITHUB_URL, visitedDocuments } from "@/sdk";
 
 export function Home() {
   const reader = useReader();
-  const navigate = useNavigate();
+  const importing = useStore((s) => s.session.loading?.live);
+  const [error, setError] = useState("");
   const [url, setUrl] = useState("");
   const [paste, setPaste] = useState("");
   const recents = useStoreShallow((s) => visitedDocuments(s).slice(0, 5));
 
-  /** the link field wins when both are filled; empty input is a no-op with a hint */
-  const submit = async (value: string) => {
-    if (!value.trim()) return reader.toast("Paste a link or some text first.");
-    const docId = await reader.openInput(value);
-    if (docId) navigate(`/read/${docId}`);
+  const submit = (value: string, asText = false) => {
+    if (importing) return;
+    if (!value.trim()) return setError("Paste a link or some text first.");
+    setError("");
+    if (!asText) return void reader.openInput(value, setError);
+    if (!reader.openText({ text: value })) setError("Paste the article as plain text.");
   };
+  const readPaste = !!paste.trim() && (!url.trim() || !!error);
 
   return (
     <div className="flex flex-1 flex-col items-center overflow-auto px-6 pt-16 pb-12">
@@ -44,9 +47,17 @@ export function Home() {
             placeholder="why are you reading? e.g. deciding if we should adopt this — shapes every explanation"
           />
         </div>*/}
+        <p id="link-notice" className="mb-2 text-[12.5px] text-slate">
+          Use public links only. Jina reads the link first. If it fails, Defuddle tries next.
+        </p>
         <Input
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          aria-describedby="link-notice"
+          readOnly={importing}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setError("");
+          }}
           onKeyDown={(e) => e.key === "Enter" && submit(url)}
           placeholder="https:// — blog post, wikipedia, any article"
           className="mb-2.5 rounded-xl px-4 py-[13px] font-mono text-[13px]"
@@ -54,16 +65,18 @@ export function Home() {
         <Textarea
           rows={5}
           value={paste}
+          readOnly={importing}
           onChange={(e) => setPaste(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && submit(paste)}
+          onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && submit(paste, true)}
           placeholder="…or paste a wall of text here"
         />
         <div className="mt-3 flex items-center gap-2.5">
-          <Button variant="primary" size="lg" onClick={() => submit(url.trim() || paste)}>
-            make it readable
+          <Button variant="primary" size="lg" disabled={importing} aria-busy={importing} onClick={() => (readPaste ? submit(paste, true) : submit(url))}>
+            {importing ? "reading the link…" : "make it readable"}
           </Button>
-          <span className="text-[11.5px] text-faint">⌘↵ works too</span>
+          <span className="text-[11.5px] text-slate">{readPaste && url.trim() ? "using pasted text" : "⌘↵ works too"}</span>
         </div>
+        {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
 
         <div className="rh-kicker mt-9 mb-3 text-[10.5px] tracking-[0.12em]">SUGGESTED RABBIT HOLES</div>
         <div className="flex flex-wrap gap-2">
