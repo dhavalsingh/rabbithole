@@ -75,6 +75,7 @@ export interface DuplexOptions {
 
 export class DuplexWebMCP {
   constructor(options?: DuplexOptions);
+  readonly events: ReadonlyArray<DuplexEvent<{ conceptId?: string; question?: string | null }> & { status: string }>;
   readonly toolNames: { awaitEvent: string; completeEvent: string };
   on<P = unknown, R = unknown>(type: string, handler: DuplexHandler<P, R>): () => void;
   subscribe(listener: (stats: DuplexStats) => void): () => void;

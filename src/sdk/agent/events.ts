@@ -151,7 +151,7 @@ export function parseVisual(raw: unknown): Visual {
   }
   if (!/\sxmlns\s*=/.test(root)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
   if (alt.length > 500 || svg.length > 16_000) throw new Error("Keep visual.alt under 500 characters and visual.svg under 16000.");
-  if (/<(?:script|foreignObject|image|animate\w*|set)\b|\son\w+\s*=|\bhref\s*=\s*["'](?!#)|@import|url\((?!\s*["']?#)/i.test(svg)) {
+  if (/<(?:script|foreignObject|image|animate\w*|set)\b|<[^>]*\son\w+\s*=|\bhref\s*=\s*["'](?!#)|@import|url\((?!\s*["']?#)/i.test(svg)) {
     throw new Error("Use static SVG shapes and text without scripts, animation or external resources.");
   }
   return { svg, alt };

@@ -84,7 +84,8 @@ export function About() {
             "Once you have it in your agent's memory, you can also just ask it - “open this thing in RabbitHole”.",
             "While elaborating on a chosen concept, there is an optional “focus on…” field to steer a single explanation or even have a chat.",
             "Personalization - (role, notes, preferences) shapes every explanation. Reader model the agent writes to — notes on how you like things explained.",
-            "Everything persistent lives in the browser (IndexedDB), so a sync engine can be added later without touching the UI.",
+            "Choose Draw to ask your agent for a diagram. You can also type a question first and then choose Draw.",
+            "Open History in the same browser profile to return to your article, reading position, answers and diagrams. Clearing site data removes them.",
             "You can also ask your agent to just start with whatever text, so your starting point could be an agent generated article for e.g. if you are trying to understand a new concept, ask it to, “explain <concept> and open the explanation in rabbithole”.",
           ]}
         />

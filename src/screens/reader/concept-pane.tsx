@@ -112,7 +112,7 @@ export function ConceptPane({
               </div>
             ))}
 
-            {pane.busy ? <WaitingForReply /> : <ReplyControls pane={pane} index={index} followUp={thread.length > 0} />}
+            {pane.busy ? <WaitingForReply pane={pane} /> : <ReplyControls pane={pane} index={index} followUp={thread.length > 0} />}
 
             {concept.links.length > 0 && (
               <div className="mt-[18px] flex flex-col gap-1.5 border-t border-line pt-3">
@@ -181,12 +181,16 @@ function Analogy({ text }: { text: string }) {
   );
 }
 
-function WaitingForReply() {
+function WaitingForReply({ pane }: { pane: Pane }) {
   const reader = useReader();
+  const question = reader.pendingReply(pane.conceptId)?.payload.question;
+  const error = useStore((s) => pane.requestId && s.agent.requests[pane.requestId]?.error);
   const connected = useStore((s) => s.agent.mock || s.agent.link === "polling");
   return (
     <div role="status" className="mt-3 text-sm text-slate">
-      {connected ? "Waiting for your agent…" : (
+      {question && <p className="mb-1 text-xs">↳ {question}</p>}
+      {error && <p className="mb-1 text-xs text-rust">Asked your agent to try again. {error}</p>}
+      {!pane.requestId ? "Explaining…" : connected ? "Waiting for your agent…" : (
         <button className="text-accent hover:underline" onClick={() => reader.setDrawerOpen(true)}>
           Connect an agent to answer
         </button>
@@ -201,7 +205,7 @@ function ReplyControls({ pane, index, followUp }: { pane: Pane; index: number; f
   const send = (draw = false) => {
     const q = input.current?.value.trim();
     if (!draw && followUp && !q) return;
-    reader.elaborate(index, q || (draw ? "Draw a diagram to explain this." : undefined), draw);
+    reader.elaborate(index, q, draw);
   };
   const drawButton = (
     <Button variant="outline" size="sm" onClick={() => send(true)} title="Ask your agent for a diagram">

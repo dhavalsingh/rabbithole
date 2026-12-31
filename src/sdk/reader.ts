@@ -108,7 +108,14 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     focusOpen: false,
     busy: false,
   });
-  const readyPane = (conceptId: string): Pane => ({ ...loadingPane(conceptId), status: "ready" });
+  // The duplex queue survives reloads, including unanswered drawing requests.
+  const pendingReply = (id: string) => agent.channel.events.find(
+    (e) => e.type === "concept.elaborate" && e.status !== "completed" && e.payload.conceptId === id,
+  );
+  const readyPane = (conceptId: string): Pane => {
+    const pending = pendingReply(conceptId);
+    return { ...loadingPane(conceptId, pending?.id), status: "ready", busy: !!pending };
+  };
 
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   function toast(message: string | null) {
@@ -337,7 +344,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
       m.patchConcept(conceptId, { openedAt: now });
       m.setPanes([...base, demo ? loadingPane(conceptId) : readyPane(conceptId)]);
       m.reveal(base.length);
-      if (demo) after(DEMO_EXPLAIN_MS, () => m.patchPane(conceptId, { status: "ready" }));
+      if (demo) after(DEMO_EXPLAIN_MS, () => m.patchPane(conceptId, readyPane(conceptId)));
       return;
     }
 
@@ -438,7 +445,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     const q = question?.trim() || null;
     m.patchPane(c.id, { busy: true, focusOpen: false });
 
-    if (!q && thread.length === 0 && c.source === "demo" && c.long) {
+    if (!q && !visualRequested && thread.length === 0 && c.source === "demo" && c.long) {
       const text = c.long;
       after(DEMO_EXPLAIN_MS, () => {
         m.pushThreadMessage(c.id, { id: newId("m"), q: null, text, anec: c.anec ?? null, html: null, createdAt: Date.now() });
@@ -447,7 +454,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
       return;
     }
 
-    agent.queue({
+    const requestId = agent.queue({
       type: "concept.elaborate",
       payload: {
         docId: c.docId,
@@ -461,6 +468,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
         reader: readerContext(),
       },
     });
+    m.patchPane(c.id, { requestId });
   }
 
   // ============================================================== selection
@@ -762,7 +770,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     if (!thread?.messages.some((t) => t.id === event.id)) {
       m.pushThreadMessage(p.conceptId, { id: event.id, q: p.question, ...r, createdAt: Date.now() });
     }
-    m.patchPane(p.conceptId, { busy: false });
+    m.patchPane(p.conceptId, { busy: false, requestId: undefined });
   });
 
   return {
@@ -778,6 +786,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     popLast,
     setFocusOpen,
     draw,
+    pendingReply,
     retry,
     elaborate,
     // selection

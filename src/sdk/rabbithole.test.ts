@@ -121,6 +121,29 @@ describe("demo reading", () => {
 });
 
 describe("duplex with the agent", () => {
+  test("reopening an article with a pending drawing keeps the original question and queues it only once", async () => {
+    const saved = new Map<string, string>();
+    const opts = {
+      dbName: `resume-${n}`,
+      duplexStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) },
+      modelContext: () => null,
+    };
+    const first = createRabbithole(opts);
+    await first.ready;
+    const docId = first.reader.openText({ text: "The tree branches.", terms: [{ term: "tree", short: "A hierarchy." }] })!;
+    const conceptId = `${docId}:tree`;
+    first.reader.openConcept({ conceptId, label: "tree" });
+    first.reader.elaborate(0, "How are the nodes connected?", true);
+    first.dispose();
+    const next = createRabbithole(opts);
+    await next.ready;
+    next.reader.open(docId);
+    expect(next.reader.pendingReply(conceptId)?.payload.question).toBe("How are the nodes connected?");
+    next.reader.elaborate(0, undefined, true);
+    expect(next.agent.channel.getStats().queued).toBe(1);
+    next.dispose();
+  });
+
   test("draws on the open concept and saves separate diagrams with later replies", async () => {
     const { docId } = await ctx.call("rabbithole_open", {
       text: "A tree has a root and branches.",
