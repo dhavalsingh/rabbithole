@@ -59,6 +59,16 @@ export function mockAnswer(type: AgentEventType, payload: unknown): AnnotateResu
           : `Mock elaboration of “${p.term}”: mechanism, then why it matters, in one or two paragraphs — with [[jargon]] marked so you can keep digging.`,
         anec: "Like a stub server: same shape as the real thing, none of the substance.",
         html: null,
+        visual: p.visualRequested || /\b(draw|diagram|visual|visualize|sketch)\b/i.test(p.question ?? "") ? {
+          alt: "Mock example showing how a question reaches the agent and returns as an answer.",
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 112">
+            <path d="M91 56h40l-7-6m7 6-7 6m103-6h40l-7-6m7 6-7 6" fill="none" stroke="#375bca" stroke-width="2"/>
+            <rect x="137" y="36" width="86" height="40" rx="8" fill="#e9efff"/>
+            <g font-family="sans-serif" font-size="16" fill="#18223b" text-anchor="middle">
+              <text x="48" y="62">Question</text><text x="180" y="62">Agent</text><text x="310" y="62">Answer</text>
+            </g>
+          </svg>`,
+        } : undefined,
       };
     }
   }

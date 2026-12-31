@@ -36,7 +36,7 @@ function Figure({ image, open }: { image: ImageBlock; open: () => void }) {
   );
 }
 
-function FigureViewer({ images, index, select }: { images: ImageBlock[]; index: number; select: (i: number | null) => void }) {
+export function FigureViewer({ images, index, select }: { images: ImageBlock[]; index: number; select: (i: number | null) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
@@ -48,11 +48,12 @@ function FigureViewer({ images, index, select }: { images: ImageBlock[]; index: 
   return (
     <dialog
       ref={ref}
-      aria-label="Article images"
+      aria-label={images.length === 1 ? current.alt || "Image" : "Article images"}
       className="m-auto max-h-[95dvh] max-w-[95vw] rounded-lg bg-paper text-ink backdrop:bg-black/60"
       onClose={() => select(null)}
       onClick={(e) => { if (e.target === e.currentTarget) ref.current?.close(); }}
       onKeyDown={(e) => {
+        if (images.length < 2) return;
         if (e.key === "ArrowLeft") move(-1);
         if (e.key === "ArrowRight") move(1);
       }}

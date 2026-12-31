@@ -24,11 +24,13 @@ export const MARKER_RULE = "Wrap jargon in your own prose in [[double brackets]]
 const FOR_THIS_READER =
   "Write for this specific person: payload.reader has their profile, goal and your notes, and you know more about them than that — use it. Skip what they already know, connect to what they do, never sound like a pamphlet.";
 
+const VISUAL = `When asked to draw, or when a diagram makes the idea clearer, include "visual": {"svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 180'>…</svg>", "alt": "what the diagram explains"}. Use static shapes and short labels at least 14px high with strong contrast on white. No scripts, HTML or external resources. Otherwise omit visual.`;
+
 export const EVENT_REMINDERS: Record<string, string> = {
-  "document.annotate": `Reply { "terms": [{ "term": "exact phrase from payload.text", "short": "1–2 sentences for this reader" }] } — 5–12 terms THIS reader probably does not know, given their field and what you know about them. Include "short" for each so the first click is instant. Add "title" if the document has none.`,
-  "concept.explain": `Reply { "short": "2–3 plain sentences", "links": [{ "k": "YT" | "READ" | "WIKI", "t": "title", "q": "search query" }] } (0–3 links). ${FOR_THIS_READER} ${MARKER_RULE}`,
-  "selection.ask": `Reply { "short": "answer the question, or explain the phrase, in 2–4 sentences", "links": [...] }. ${FOR_THIS_READER} ${MARKER_RULE}`,
-  "concept.elaborate": `Reply { "text": "1–2 tight paragraphs (mechanism, why it matters — or answer the question)", "anec": "one analogy drawn from this reader's world, or null", "html": "self-contained <html> visual ≤230px tall, inline CSS only, or null" }. ${FOR_THIS_READER} ${MARKER_RULE}`,
+  "document.annotate": `Reply { "terms": [{ "term": "exact phrase from payload.text", "short": "1–2 sentences for this reader" }] } with 5–12 terms this reader probably does not know. Include "short" for each so the first click is instant. Add "title" if the document has none. A term can include a visual next to its short. ${VISUAL}`,
+  "concept.explain": `Reply { "short": "2–3 plain sentences", "links": [{ "k": "YT" | "READ" | "WIKI", "t": "title", "q": "search query" }] } (0–3 links). ${FOR_THIS_READER} ${MARKER_RULE} ${VISUAL}`,
+  "selection.ask": `Reply { "short": "answer the question, or explain the phrase, in 2–4 sentences", "links": [...] }. ${FOR_THIS_READER} ${MARKER_RULE} ${VISUAL}`,
+  "concept.elaborate": `Reply { "text": "1–2 short paragraphs answering the question or explaining the mechanism", "anec": "one analogy drawn from this reader's world, or null" }. ${FOR_THIS_READER} ${MARKER_RULE} ${VISUAL} When visualRequested is true, include a diagram answering question. For revisions, adapt previousVisual and return the complete new drawing.`,
 };
 
 export function protocol(): string {
@@ -46,8 +48,10 @@ Events — each payload carries "reminder" (exact result shape) and "reader" (pr
 - document.annotate → { "terms": [{ "term", "short", "links"? }], "title"? }. term: an exact phrase from payload.text this reader likely does not know; short: 1–2 sentences for them, shown the instant they click. 5–12 terms; specific jargon over common words; skip what their field already covers. A term without "short" costs the reader a round trip (concept.explain) when clicked.
 - concept.explain → { "short", "links" }: the reader clicked a term. 2–3 sentences that assume what they know, connect to what they do, and serve their goal.
 - selection.ask → { "short", "links" }: the reader highlighted a phrase and maybe asked a question. Answer that, for them.
-- concept.elaborate → { "text", "anec", "html" }: the fuller picture or a follow-up in a running thread. The analogy comes from their world.
+- concept.elaborate → { "text", "anec" } for the fuller picture or a follow-up in a running thread. The analogy comes from their world.
 ${MARKER_RULE}
+
+Each answer, including a term with a short definition, has its own canvas below the text. ${VISUAL} Keep SVG under 16000 characters and alt under 500. When answering an event, send the drawing with that answer in ${T("complete_event")}. For a separate request outside the event loop, use ${T("draw")} { conceptId, visual } to add or replace the short definition's diagram. Get the ready pane's conceptId from ${T("get_state")}. Earlier chat replies keep their own drawings.
 
 While you work
 - Notice how they read — what they skip, what they drill into, which framing landed — and write it down with ${T("update_reader")} { notes: [...] }. It persists and follows them into the next document, in any agent.

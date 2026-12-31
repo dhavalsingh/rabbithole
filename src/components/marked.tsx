@@ -8,13 +8,15 @@ import { scopedId, segments, strip } from "@/sdk";
 export function Marked({ text, fromIndex = -1, context }: { text: string; fromIndex?: number; context?: string }) {
   const reader = useReader();
   const docId = useStore((s) => s.session.docId);
+  const demo = useStore((s) => s.session.docId && s.library.documents[s.session.docId]?.source === "demo");
   const concepts = useStore((s) => s.library.concepts);
 
   const segs = segments(text, {
-    labelFor: (id) => concepts[id]?.label,
+    // A global demo name like "softmax" must not override this article's answer.
+    labelFor: (id) => demo ? concepts[id]?.label : undefined,
     idFor: (term) => (docId ? scopedId(docId, term) : term),
   });
-  const ctx = context ?? strip(text, (id) => concepts[id]?.label);
+  const ctx = context ?? strip(text, demo ? (id) => concepts[id]?.label : undefined);
 
   return (
     <>

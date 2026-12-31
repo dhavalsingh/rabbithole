@@ -77,6 +77,7 @@ export interface Concept {
   label: string;
   /** marked. The TL;DR. Empty while the agent is still answering. */
   short: string;
+  visual?: Visual;
   /** marked. Demo concepts ship a canned elaboration; agent ones grow a thread instead. */
   long?: string;
   /** canned analogy shown with `long` */
@@ -91,6 +92,12 @@ export interface Concept {
   bookmarked: boolean;
 }
 
+/** A static drawing and its text equivalent. Decode as an image, never as page markup. */
+export interface Visual {
+  svg: string;
+  alt: string;
+}
+
 export interface ThreadMessage {
   id: string;
   /** the reader's question, null for a plain "Elaborate" */
@@ -98,6 +105,7 @@ export interface ThreadMessage {
   /** marked */
   text: string;
   anec: string | null;
+  visual?: Visual;
   /** self-contained html rendered in a sandboxed iframe */
   html: string | null;
   createdAt: number;

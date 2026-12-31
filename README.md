@@ -66,10 +66,11 @@ And your profile, mutable by both you and your agent -
 - You can set an explicit goal for why you're reading. Maybe you're reading papers on homeschooling to decide the best course for your child, or researching vocal technique to sing better. Knowing the goal, on top of everything else about your life, lets the agent explain things even better.
 - It stores the concepts you drilled into so they're easy to revisit.
 - Once you have it in your agent's memory, you can also just ask it - "open this thing in RabbitHole".
-- While elaborating on a chosen concept, there is an optional "focus on…" field to steer a single explanation or even have a chat.
+- Click **Draw** to ask your WebMCP agent for a diagram. You can type a question first in **focus on…** or in a follow-up. Click a diagram to enlarge it.
+- An agent can include a static SVG and a text description in any explanation. To update an open definition, call `rabbithole_draw` with the `conceptId` from `rabbithole_get_state` and a `visual` object containing `svg` and `alt`.
 - Personalization - (role, notes, preferences) shapes every explanation
 Reader model the agent writes to — notes on how you like things explained
-- Everything persistent lives in the browser (IndexedDB via Dexie), so a sync engine can be added later without touching the UI
+- Reopen an article from **History** in the same browser profile. IndexedDB stores articles, open concepts, answers, diagrams, bookmarks and profile data. Local storage remembers your paragraph and the agent queue. Clearing site data removes your library. It does not sync across devices.
 - You can also your agent to just start with whatever text, so your starting point could be an Agent generated article for e.g. if you are trying to understand a new concept, ask it to, "explain <concept> and open the explanation in rabbithole"
 
 

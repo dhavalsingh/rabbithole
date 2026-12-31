@@ -10,13 +10,13 @@
  * as state (`session.reveal`) and performed by the UI.
  */
 import type { Agent } from "./agent/agent";
-import type { ReaderContext } from "./agent/events";
+import type { ReaderContext, ShortResult } from "./agent/events";
 import { parseAnnotateResult, parseElaborateResult, parseShortResult, type AnnotatedTerm } from "./agent/events";
 import { displayUrl, domainOf, fetchReadable, looksLikeUrl, normalizeUrl } from "./content/fetch";
 import { countMarkers, markTerms, phraseLabel, scopedId, slug, strip } from "./content/markers";
 import { parseSource, sourceText } from "./content/source";
 import { newId, profileText, type Mutators, type Store } from "./store";
-import type { Block, Concept, Document, Pane, Profile, Selection } from "./types";
+import type { Block, Concept, Document, Pane, Profile, Selection, Visual } from "./types";
 
 /** demo documents show a short simulated "make it readable" stepper */
 export const DEMO_STEP_MS = 450;
@@ -240,6 +240,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
         docId: doc.id,
         label: prev?.label ?? t.term,
         short: t.short,
+        visual: t.visual,
         links: t.links ?? [],
         source: "agent",
         createdAt: prev?.createdAt ?? now,
@@ -384,6 +385,14 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     if (pane) m.patchPane(pane.conceptId, { focusOpen });
   }
 
+  /** Direct WebMCP drawings target the open concept, independent of the position of its pane. */
+  function draw(conceptId: string, visual: Visual) {
+    const pane = get().session.panes.find((p) => p.conceptId === conceptId);
+    if (pane?.status !== "ready") return false;
+    m.patchConcept(conceptId, { visual });
+    return true;
+  }
+
   /** Re-ask the agent for a pane that ended in an error. */
   function retry(index: number) {
     const s = get();
@@ -419,7 +428,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
    * a demo concept comes from canned data; everything else is a running thread with
    * the agent.
    */
-  function elaborate(index: number, question?: string) {
+  function elaborate(index: number, question?: string, visualRequested = false) {
     const s = get();
     const pane = s.session.panes[index];
     if (!pane || pane.busy) return;
@@ -446,6 +455,8 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
         term: c.label,
         base: strip(`${c.short}${c.long ? ` ${c.long}` : ""}`, labelFor).slice(0, 900),
         history: thread.slice(-4).map((t) => ({ q: t.q, text: strip(t.text, labelFor) })),
+        previousVisual: thread.findLast((t) => t.visual)?.visual ?? c.visual,
+        visualRequested,
         question: q,
         reader: readerContext(),
       },
@@ -682,13 +693,10 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
   // ======================================================= agent → page results
 
   /** shared by concept.explain and selection.ask */
-  function applyShort(conceptId: string, fallback: Omit<Concept, "id" | "short" | "links">, short: string, links: Concept["links"]) {
+  function applyShort(conceptId: string, fallback: Omit<Concept, "id" | keyof ShortResult>, result: ShortResult) {
     const now = Date.now();
     const existing = get().library.concepts[conceptId];
-    const concept: Concept = existing
-      ? { ...existing, short, links, openedAt: now }
-      : { ...fallback, id: conceptId, short, links, openedAt: now };
-    m.putConcept(concept);
+    m.putConcept({ ...(existing ?? fallback), id: conceptId, ...result, openedAt: now });
     m.patchPane(conceptId, { status: "ready", requestId: undefined, error: undefined });
   }
 
@@ -714,8 +722,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
       applyShort(
         p.conceptId,
         { docId: p.docId, label: p.term, source: "agent", createdAt: Date.now(), openedAt: Date.now(), bookmarked: false },
-        r.short,
-        r.links,
+        r,
       );
     } catch (e) {
       failPane(p.conceptId, event.attempt, (e as Error).message);
@@ -738,8 +745,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
           openedAt: Date.now(),
           bookmarked: false,
         },
-        r.short,
-        r.links,
+        r,
       );
     } catch (e) {
       failPane(p.conceptId, event.attempt, (e as Error).message);
@@ -749,16 +755,14 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
 
   agent.on("concept.elaborate", ({ event, result }) => {
     const p = event.payload;
-    try {
-      const r = parseElaborateResult(result);
-      const thread = get().library.threads[p.conceptId];
-      // message id = event id, so a redelivered completion can never duplicate a turn
-      if (!thread?.messages.some((t) => t.id === event.id)) {
-        m.pushThreadMessage(p.conceptId, { id: event.id, q: p.question, text: r.text, anec: r.anec, html: r.html, createdAt: Date.now() });
-      }
-    } finally {
-      m.patchPane(p.conceptId, { busy: false });
+    const r = parseElaborateResult(result);
+    if (p.visualRequested && !r.visual) throw new Error("Draw was requested. Include visual with svg and alt in this reply.");
+    const thread = get().library.threads[p.conceptId];
+    // message id = event id, so a redelivered completion can never duplicate a turn
+    if (!thread?.messages.some((t) => t.id === event.id)) {
+      m.pushThreadMessage(p.conceptId, { id: event.id, q: p.question, ...r, createdAt: Date.now() });
     }
+    m.patchPane(p.conceptId, { busy: false });
   });
 
   return {
@@ -773,6 +777,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     popTo,
     popLast,
     setFocusOpen,
+    draw,
     retry,
     elaborate,
     // selection

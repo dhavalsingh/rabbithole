@@ -24,6 +24,10 @@ function fakeContext() {
 let n = 0;
 let rh: Rabbithole;
 let ctx: ReturnType<typeof fakeContext>;
+const visual = {
+  svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120"><path d="M20 90 L180 30 L340 90" /></svg>',
+  alt: "Two branches meet at a single point.",
+};
 
 beforeEach(async () => {
   ctx = fakeContext();
@@ -46,6 +50,7 @@ describe("boot", () => {
       "rabbithole_complete_event",
       "rabbithole_get_protocol",
       "rabbithole_get_state",
+      "rabbithole_draw",
       "rabbithole_open",
       "rabbithole_get_reader",
       "rabbithole_update_reader",
@@ -116,6 +121,72 @@ describe("demo reading", () => {
 });
 
 describe("duplex with the agent", () => {
+  test("draws on the open concept and saves separate diagrams with later replies", async () => {
+    const { docId } = await ctx.call("rabbithole_open", {
+      text: "A tree has a root and branches.",
+      terms: [{ term: "root", short: "Where the tree starts.", visual }],
+    });
+    const conceptId = `${docId}:root`;
+    rh.reader.openConcept({ conceptId, label: "root" });
+    expect(rh.store.getState().library.concepts[conceptId]?.visual).toEqual(visual);
+    const pane = (await ctx.call("rabbithole_get_state")).trail[0];
+    expect(pane.conceptId).toBe(conceptId);
+    const updated = { ...visual, alt: "The root is the point at the top." };
+    expect((await ctx.call("rabbithole_draw", { conceptId: pane.conceptId, visual: updated })).ok).toBe(true);
+
+    rh.reader.elaborate(0, "How do the branches connect?", true);
+    const { event } = await ctx.call("rabbithole_await_event");
+    expect(event.payload.visualRequested).toBe(true);
+    expect(event.payload.question).toBe("How do the branches connect?");
+    expect(event.payload.previousVisual).toEqual(updated);
+    const reply = { text: "Each branch leads to a child.", visual };
+    const complete = (result: unknown) => ctx.call("rabbithole_complete_event", { eventId: event.id, result });
+    expect((await complete({ text: "No diagram." })).status).toBe("retry");
+    for (const invalid of [
+      { ...visual, svg: visual.svg.replace("</svg>", "<script>0</script></svg>") },
+      { ...visual, alt: "" },
+      { ...visual, svg: visual.svg.replace("360", "0") },
+      { ...visual, svg: visual.svg.replace("</svg>", '<image href="https://example.com/icon.png"/></svg>') },
+      { ...visual, svg: visual.svg.replace("</svg>", " ".repeat(16_000) + "</svg>") },
+    ]) {
+      expect((await complete({ ...reply, visual: invalid })).status).toBe("retry");
+    }
+    expect(rh.store.getState().library.threads[conceptId]).toBeUndefined();
+    expect(rh.store.getState().session.panes[0]?.busy).toBe(true);
+    expect((await complete(reply)).status).toBe("completed");
+    rh.reader.elaborate(0, "What does the left branch mean?");
+    const next = await ctx.call("rabbithole_await_event");
+    expect(next.event.payload.previousVisual).toEqual(visual);
+    await ctx.call("rabbithole_complete_event", { eventId: next.event.id, result: { text: "The first child." } });
+    rh.reader.popLast();
+    expect((await ctx.call("rabbithole_draw", { conceptId, visual })).ok).toBe(false);
+
+    const again = createRabbithole({ dbName: `test-${n}`, duplexStorage: null, modelContext: () => null });
+    await again.ready;
+    const saved = again.store.getState().library;
+    expect(saved.concepts[conceptId]?.visual).toEqual(updated);
+    expect(saved.threads[conceptId]?.messages.map((m) => m.visual)).toEqual([visual, undefined]);
+    again.dispose();
+  });
+
+  test("annotated, clicked and selected phrases can each carry a diagram", async () => {
+    const docId = rh.reader.openText({ text: "A tree has a root and branches." })!;
+    const answer = async (result: unknown) => {
+      const { event } = await ctx.call("rabbithole_await_event");
+      expect((await ctx.call("rabbithole_complete_event", { eventId: event.id, result })).status).toBe("completed");
+    };
+    await answer({ terms: [{ term: "tree", short: "A branching structure.", visual }, "root"] });
+    expect(rh.store.getState().library.concepts[`${docId}:tree`]?.visual).toEqual(visual);
+    rh.reader.openConcept({ conceptId: `${docId}:root`, label: "root" });
+    await answer({ short: "Where the tree starts.", visual });
+    expect(rh.store.getState().library.concepts[`${docId}:root`]?.visual).toEqual(visual);
+    rh.reader.select({ text: "root and branches", fromIndex: -1, x: 0, y: 0 });
+    rh.reader.ask("Can you show how they fit together?");
+    await answer({ short: "Branches meet at the root.", visual });
+    const state = rh.store.getState();
+    expect(state.library.concepts[state.session.panes[0]!.conceptId]?.visual).toEqual(visual);
+  });
+
   test("explaining an unknown term round-trips through await/complete", async () => {
     rh.reader.open("tx");
     await new Promise((r) => setTimeout(r, 1500));
@@ -235,7 +306,7 @@ describe("duplex with the agent", () => {
 
   test("get_protocol returns the loop and every event type", async () => {
     const text = await ctx.tools.get("rabbithole_get_protocol")!.execute({});
-    for (const t of ["rabbithole_get_reader", "rabbithole_update_reader", "rabbithole_await_event", "rabbithole_complete_event", "document.annotate", "concept.explain", "selection.ask", "concept.elaborate", "rabbithole_open"]) {
+    for (const t of ["rabbithole_get_reader", "rabbithole_update_reader", "rabbithole_await_event", "rabbithole_complete_event", "document.annotate", "concept.explain", "selection.ask", "concept.elaborate", "rabbithole_open", "rabbithole_draw"]) {
       expect(text).toContain(t);
     }
     expect(rh.store.getState().agent.prompt).toContain("rabbithole_get_protocol");

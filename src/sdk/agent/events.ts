@@ -7,7 +7,7 @@
  * validated here; a handler that throws makes the channel answer `retry` with the
  * error message.
  */
-import type { Link } from "../types";
+import type { Link, Visual } from "../types";
 
 export interface ReaderContext {
   /** one line: role, preferences, standing instructions, goal */
@@ -34,6 +34,7 @@ export interface AnnotatedTerm {
   term: string;
   /** marked, 1–2 sentences for this reader */
   short?: string;
+  visual?: Visual;
   links?: Link[];
 }
 export interface AnnotateResult {
@@ -64,6 +65,7 @@ export interface ShortResult {
   /** marked, 2–4 sentences */
   short: string;
   links: Link[];
+  visual?: Visual;
 }
 
 export interface ElaboratePayload {
@@ -74,6 +76,8 @@ export interface ElaboratePayload {
   base: string;
   /** recent turns, oldest first */
   history: { q: string | null; text: string }[];
+  previousVisual?: Visual;
+  visualRequested?: boolean;
   question: string | null;
   reader: ReaderContext;
 }
@@ -81,6 +85,7 @@ export interface ElaborateResult {
   text: string;
   anec: string | null;
   html: string | null;
+  visual?: Visual;
 }
 
 export type AgentEvent =
@@ -128,6 +133,30 @@ function optStr(o: Record<string, unknown>, key: string): string | null {
   return typeof v === "string" && v.trim() ? v : null;
 }
 
+/** Reserve the diagram's space before the browser decodes its pixels. */
+export function diagramSize(svg: string) {
+  const box = svg.match(/^<svg\s[^>]*?\bviewBox\s*=\s*["']([^"']+)["']/)?.[1]?.trim().split(/[\s,]+/).map(Number);
+  if (!box || box.length !== 4 || !box.every(Number.isFinite) || box[2]! <= 0 || box[3]! <= 0) return null;
+  const max = Math.max(box[2]!, box[3]!);
+  return { width: Math.max(1, Math.round(box[2]! / max * 1280)), height: Math.max(1, Math.round(box[3]! / max * 1280)) };
+}
+
+export function parseVisual(raw: unknown): Visual {
+  const o = asObject(raw, "visual");
+  const alt = str(o, "alt", "visual");
+  let svg = str(o, "svg", "visual");
+  const root = svg.match(/^<svg\s[^>]*>/)?.[0] ?? "";
+  if (!diagramSize(root) || !svg.endsWith("</svg>")) {
+    throw new Error('Supply a complete SVG with a positive viewBox, e.g. <svg viewBox="0 0 360 180">…</svg>.');
+  }
+  if (!/\sxmlns\s*=/.test(root)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (alt.length > 500 || svg.length > 16_000) throw new Error("Keep visual.alt under 500 characters and visual.svg under 16000.");
+  if (/<(?:script|foreignObject|image|animate\w*|set)\b|\son\w+\s*=|\bhref\s*=\s*["'](?!#)|@import|url\((?!\s*["']?#)/i.test(svg)) {
+    throw new Error("Use static SVG shapes and text without scripts, animation or external resources.");
+  }
+  return { svg, alt };
+}
+
 const SEARCH: Record<string, string> = {
   YT: "https://www.youtube.com/results?search_query=",
   WIKI: "https://en.wikipedia.org/w/index.php?search=",
@@ -157,6 +186,7 @@ export function normalizeTerms(raw: unknown): AnnotatedTerm[] {
   if (!Array.isArray(raw)) return [];
   const out: AnnotatedTerm[] = [];
   for (const t of raw) {
+    if (out.length === 40) break;
     if (typeof t === "string") {
       if (t.trim()) out.push({ term: t.trim() });
     } else if (t && typeof t === "object") {
@@ -164,10 +194,15 @@ export function normalizeTerms(raw: unknown): AnnotatedTerm[] {
       const term = typeof o.term === "string" ? o.term.trim() : "";
       if (!term) continue;
       const short = optStr(o, "short");
-      out.push({ term, ...(short ? { short: short.trim() } : {}), ...(o.links ? { links: normalizeLinks(o.links) } : {}) });
+      out.push({
+        term,
+        ...(short ? { short: short.trim() } : {}),
+        ...(short && o.visual != null ? { visual: parseVisual(o.visual) } : {}),
+        ...(o.links ? { links: normalizeLinks(o.links) } : {}),
+      });
     }
   }
-  return out.slice(0, 40);
+  return out;
 }
 
 export function parseAnnotateResult(result: unknown): AnnotateResult {
@@ -179,7 +214,7 @@ export function parseAnnotateResult(result: unknown): AnnotateResult {
 
 export function parseShortResult(result: unknown, what = "concept.explain"): ShortResult {
   const o = asObject(result, what);
-  return { short: str(o, "short", what), links: normalizeLinks(o.links) };
+  return { short: str(o, "short", what), links: normalizeLinks(o.links), visual: o.visual == null ? undefined : parseVisual(o.visual) };
 }
 
 export function parseElaborateResult(result: unknown): ElaborateResult {
@@ -188,5 +223,6 @@ export function parseElaborateResult(result: unknown): ElaborateResult {
     text: str(o, "text", "concept.elaborate"),
     anec: optStr(o, "anec"),
     html: optStr(o, "html"),
+    visual: o.visual == null ? undefined : parseVisual(o.visual),
   };
 }

@@ -5,13 +5,22 @@
  * travels the other way as events (see events.ts).
  */
 import { strip } from "../content/markers";
-import { normalizeTerms } from "./events";
+import { normalizeTerms, parseVisual } from "./events";
 import type { Reader } from "../reader";
 import type { Store } from "../store";
 import type { PageTool } from "./agent";
 import { TOOL_PREFIX } from "./names";
 
 const S = { type: "string" } as const;
+const visual = {
+  type: "object",
+  properties: {
+    svg: { ...S, description: "Static SVG with a viewBox, readable on white. Use shapes and text only." },
+    alt: { ...S, description: "What should the reader learn from the drawing?" },
+  },
+  required: ["svg", "alt"],
+  additionalProperties: false,
+};
 const T = (name: string) => `${TOOL_PREFIX}_${name}`;
 
 export function buildTools({ reader, store, protocol }: { reader: Reader; store: Store; protocol: () => string }): PageTool[] {
@@ -40,6 +49,8 @@ export function buildTools({ reader, store, protocol }: { reader: Reader; store:
             const thread = s.library.threads[p.conceptId]?.messages ?? [];
             return {
               index,
+              conceptId: p.conceptId,
+              visual: c?.visual,
               term: c?.label ?? p.conceptId,
               status: p.status,
               text: strip([c?.short ?? "", ...thread.map((t) => t.text)].join(" "), reader.labelFor).trim(),
@@ -48,6 +59,20 @@ export function buildTools({ reader, store, protocol }: { reader: Reader; store:
           ...reader.readerContext(),
           pending_events: s.agent.stats.queued + s.agent.stats.inflight,
         };
+      },
+    },
+    {
+      name: T("draw"),
+      description: `Draw or replace the diagram below an open concept's short explanation. Use a ready conceptId from ${T("get_state")}. For a pending event, include visual in the event reply instead.`,
+      inputSchema: {
+        type: "object",
+        properties: { conceptId: S, visual },
+        required: ["conceptId", "visual"],
+        additionalProperties: false,
+      },
+      execute: ({ conceptId, visual }) => {
+        if (typeof conceptId === "string" && reader.draw(conceptId, parseVisual(visual))) return { ok: true };
+        return { ok: false, error: "Choose a ready concept in an open pane." };
       },
     },
     {
@@ -63,7 +88,7 @@ export function buildTools({ reader, store, protocol }: { reader: Reader; store:
           terms: {
             type: "array",
             items: {
-              anyOf: [S, { type: "object", properties: { term: S, short: S, links: { type: "array" } }, required: ["term"], additionalProperties: false }],
+              anyOf: [S, { type: "object", properties: { term: S, short: S, visual, links: { type: "array" } }, required: ["term"], additionalProperties: false }],
             },
             description: "phrases from text to highlight, each with a 1–2 sentence short so clicks are instant; omit to be asked via document.annotate",
           },

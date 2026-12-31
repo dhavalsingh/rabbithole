@@ -133,6 +133,7 @@ function safeLocalStorage(): Storage | null {
 export type { Reader } from "./reader";
 export type { Agent } from "./agent/agent";
 export type { AgentEvent, AgentEventType } from "./agent/events";
+export { diagramSize } from "./agent/events";
 export * from "./types";
 export { annotationPending, currentDocument, profileText, visitedConcepts, visitedDocuments, type RabbitholeState, type Store } from "./store";
 export { blockText, documentText, DEMO_EXPLAIN_MS, DEMO_STEP_MS } from "./reader";

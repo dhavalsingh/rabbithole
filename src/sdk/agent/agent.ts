@@ -85,6 +85,9 @@ export class Agent {
       waitTimeoutMs,
       // long enough for a slow model to annotate a long paper before the event is redelivered
       leaseMs: opts.leaseMs ?? 120_000,
+      // Completed replies already live in IndexedDB. Keep only recent duplicates
+      // in the localStorage queue so diagrams leave room for pending requests.
+      maxCompleted: 10,
       storage: opts.storage === undefined ? null : opts.storage,
       storageKey: "rabbithole:duplex:v1",
       agentInstructions: protocol(),

@@ -53,16 +53,18 @@ export function ArticlePane({
       const i = Array.from(blocks).findIndex((b) => b.getBoundingClientRect().bottom > top);
       if (i < 0) return;
       const offset = blocks[i]!.getBoundingClientRect().top - top;
-      try { sessionStorage.setItem(key, JSON.stringify([i, offset])); } catch { /* storage disabled */ }
+      try { localStorage.setItem(key, JSON.stringify([i, offset])); } catch { /* storage disabled */ }
     };
     try {
-      const [i, offset] = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+      const [i, offset] = JSON.parse(localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? "[]");
       const target = blocks[i];
       if (target) el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
     } catch { /* storage disabled */ }
+    el.addEventListener("scrollend", save);
     window.addEventListener("pagehide", save);
     return () => {
       save();
+      el.removeEventListener("scrollend", save);
       window.removeEventListener("pagehide", save);
     };
   }, [doc.id, geometry.width]);

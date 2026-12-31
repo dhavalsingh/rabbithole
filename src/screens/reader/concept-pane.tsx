@@ -2,7 +2,8 @@
  * A concept pane: TL;DR, the elaboration thread, follow-up composer, references.
  * Everything it shows comes from the store; every action goes through `reader`.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { Shapes } from "lucide-react";
 import { BookmarkIcon, StatusDot } from "@/components/icons";
 import { Marked } from "@/components/marked";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { BareInput } from "@/components/ui/input";
 import { useReader, useStore, useTicker } from "@/hooks";
 import type { Pane } from "@/sdk";
 import { Spine } from "./article-pane";
+import { Diagram } from "./diagram";
 import type { PaneGeometry } from "./use-sliding-panes";
 
 const PHRASES = ["reading around it…", "checking what you already know…", "finding the right analogy…"];
@@ -33,6 +35,15 @@ export function ConceptPane({
   const concept = useStore((s) => s.library.concepts[pane.conceptId]);
   const thread = useStore((s) => s.library.threads[pane.conceptId]?.messages) ?? [];
   const label = concept?.label ?? pane.conceptId;
+  const newest = useRef<HTMLDivElement>(null);
+  const previousCount = useRef(thread.length);
+  useLayoutEffect(() => {
+    // Keep the article still when an answer arrives in a long conversation.
+    if (thread.length > previousCount.current) {
+      newest.current?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" } as ScrollIntoViewOptions);
+    }
+    previousCount.current = thread.length;
+  }, [thread.length]);
 
   return (
     <div
@@ -75,9 +86,10 @@ export function ConceptPane({
             <p className="m-0 text-[14px] leading-[1.65] text-ink-3 [text-wrap:pretty]">
               <Marked text={concept.short} fromIndex={index} />
             </p>
+            {concept.visual && <Diagram visual={concept.visual} />}
 
-            {thread.map((m) => (
-              <div key={m.id} className="animate-fade-up">
+            {thread.map((m, i) => (
+              <div key={m.id} className="animate-fade-up scroll-mt-5 scroll-mb-20" ref={i === thread.length - 1 ? newest : null}>
                 {m.q ? (
                   <div className="mt-4 text-[12px] leading-[1.5] text-muted">
                     <span className="text-line-2">↳</span> {m.q}
@@ -89,10 +101,10 @@ export function ConceptPane({
                   <Marked text={m.text} fromIndex={index} />
                 </p>
                 {m.anec && <Analogy text={m.anec} />}
-                {m.html && (
+                {m.visual ? <Diagram visual={m.visual} /> : m.html && (
                   <iframe
-                    title="visual"
-                    srcDoc={m.html}
+                    title={`Illustration for ${label}`}
+                    srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">${m.html}`}
                     sandbox=""
                     className="mt-3 box-border h-[230px] w-full rounded-[10px] border border-line bg-paper"
                   />
@@ -100,14 +112,7 @@ export function ConceptPane({
               </div>
             ))}
 
-            {pane.busy && (
-              <div className="mt-3.5 animate-pulse-fast font-mono text-[11px] text-accent">
-                {thread.length ? "digging…" : "finding the right analogy…"}
-              </div>
-            )}
-
-            {!pane.busy && thread.length === 0 && <StartControls pane={pane} index={index} />}
-            {!pane.busy && thread.length > 0 && <FollowUp index={index} />}
+            {pane.busy ? <WaitingForReply /> : <ReplyControls pane={pane} index={index} followUp={thread.length > 0} />}
 
             {concept.links.length > 0 && (
               <div className="mt-[18px] flex flex-col gap-1.5 border-t border-line pt-3">
@@ -176,68 +181,73 @@ function Analogy({ text }: { text: string }) {
   );
 }
 
-/** "Elaborate" + "focus on…" before the thread starts. */
-function StartControls({ pane, index }: { pane: Pane; index: number }) {
+function WaitingForReply() {
   const reader = useReader();
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (pane.focusOpen) inputRef.current?.focus();
-  }, [pane.focusOpen]);
+  const connected = useStore((s) => s.agent.mock || s.agent.link === "polling");
+  return (
+    <div role="status" className="mt-3 text-sm text-slate">
+      {connected ? "Waiting for your agent…" : (
+        <button className="text-accent hover:underline" onClick={() => reader.setDrawerOpen(true)}>
+          Connect an agent to answer
+        </button>
+      )}
+    </div>
+  );
+}
 
-  const go = () => reader.elaborate(index, inputRef.current?.value.trim() || undefined);
+function ReplyControls({ pane, index, followUp }: { pane: Pane; index: number; followUp: boolean }) {
+  const reader = useReader();
+  const input = useRef<HTMLInputElement>(null);
+  const send = (draw = false) => {
+    const q = input.current?.value.trim();
+    if (!draw && followUp && !q) return;
+    reader.elaborate(index, q || (draw ? "Draw a diagram to explain this." : undefined), draw);
+  };
+  const drawButton = (
+    <Button variant="outline" size="sm" onClick={() => send(true)} title="Ask your agent for a diagram">
+      <Shapes size={14} aria-hidden /> Draw
+    </Button>
+  );
 
-  if (!pane.focusOpen) {
+  if (!followUp && !pane.focusOpen) {
     return (
-      <div className="mt-3 flex items-center gap-3">
-        <Button variant="primary" size="sm" onClick={go}>
-          Elaborate
-        </Button>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" onClick={() => send()}>Elaborate</Button>
+        {drawButton}
         <button
           onClick={() => reader.setFocusOpen(index, true)}
-          className="border-none bg-transparent p-0 text-[11.5px] text-faint underline decoration-dotted underline-offset-[3px] hover:text-accent"
+          className="ml-1 text-xs text-slate underline decoration-dotted underline-offset-[3px] hover:text-accent"
         >
           focus on…
         </button>
       </div>
     );
   }
-  return (
-    <div className="mt-3 flex items-center gap-1.5 rounded-full border border-line bg-paper py-[3px] pr-1.5 pl-3.5">
-      <BareInput
-        ref={inputRef}
-        placeholder="what should it focus on? e.g. why not just use a mutex"
-        onKeyDown={(e) => {
-          if (e.key === "Enter") go();
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            reader.setFocusOpen(index, false);
-          }
-        }}
-        onBlur={(e) => !e.target.value.trim() && reader.setFocusOpen(index, false)}
-      />
-      <Button variant="ghost" size="xs" onClick={go}>
-        ↵
-      </Button>
-    </div>
-  );
-}
 
-/** "keep digging — ask a follow-up…" */
-function FollowUp({ index }: { index: number }) {
-  const reader = useReader();
-  const [value, setValue] = useState("");
-  const send = () => {
-    const q = value.trim();
-    if (!q) return;
-    setValue("");
-    reader.elaborate(index, q);
-  };
   return (
-    <div className="mt-3.5 flex items-center gap-1.5 rounded-full border border-line bg-paper py-[3px] pr-1.5 pl-3.5">
-      <BareInput value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="keep digging — ask a follow-up…" />
-      <Button variant="ghost" size="xs" onClick={send}>
-        ↵
-      </Button>
+    <div
+      className="mt-3.5 flex items-center gap-2"
+      onBlur={(e) => {
+        if (!followUp && !input.current?.value.trim() && !e.currentTarget.contains(e.relatedTarget)) reader.setFocusOpen(index, false);
+      }}
+    >
+      <div className="flex min-w-0 flex-1 items-center rounded-full border border-line bg-paper py-1 pr-1.5 pl-3.5 focus-within:border-accent">
+        <BareInput
+          ref={input}
+          autoFocus={!followUp}
+          placeholder={followUp ? "Ask a follow-up…" : "What should I focus on?"}
+          aria-label={followUp ? "Ask a follow-up" : "Focus on"}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) send();
+            if (e.key === "Escape" && !followUp) {
+              e.stopPropagation();
+              reader.setFocusOpen(index, false);
+            }
+          }}
+        />
+        <Button variant="ghost" size="xs" aria-label="Send question" className="text-slate" onClick={() => send()}>↵</Button>
+      </div>
+      {drawButton}
     </div>
   );
 }
