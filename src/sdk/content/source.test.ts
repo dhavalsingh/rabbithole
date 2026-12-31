@@ -28,8 +28,43 @@ describe("source parsing", () => {
     const raw = `[![Image 1](https://i.png)](https://l)\n\nAn **mRNA****vaccine** is a type of [vaccine](https://en.wikipedia.org/wiki/Vaccine "Vaccine") response.[[1]](https://x#cite_note-1) It works.[[2]](https://x#cite_note-2)[[3]](https://x#cite_note-3)\n\n| Test | Result |\n|---|---|\n| A1c | 5.9 |`;
     const p = parseSource(raw);
     expect(p.blocks).toEqual([
+      { type: "image", src: "https://i.png/", alt: "Image 1" },
       { type: "paragraph", text: "An mRNA vaccine is a type of vaccine response. It works." },
       { type: "table", columns: ["Test", "Result"], rows: [[{ text: "A1c" }, { text: "5.9" }]] },
+    ]);
+  });
+
+  test("keeps remote figures in order, including prose on the next line", () => {
+    const raw = "A plot\n![Curve](https://example.org/plot.png)\nThe slope.\n\n![ignore](data:image/png,test)\n![bad](javascript:alert(1))";
+    expect(parseSource(raw).blocks).toEqual([
+      { type: "paragraph", text: "A plot" },
+      { type: "image", src: "https://example.org/plot.png", alt: "Curve" },
+      { type: "paragraph", text: "The slope." },
+    ]);
+  });
+
+  test("fetched examples retain line breaks, indentation and words after emphasis", () => {
+    const raw = "Title: Code\n\nMarkdown Content:\nfor item in data:\n  show(item)\nThis **does**work.";
+    expect(parseSource(raw).blocks).toEqual([
+      { type: "paragraph", example: true, text: "for item in data:\n  show(item)" },
+      { type: "paragraph", text: "This does work." },
+    ]);
+    expect(parseSource("**pre**fix").blocks).toEqual([{ type: "paragraph", text: "prefix" }]);
+  });
+
+  test("keeps multiplication signs in examples and plurals after bold text", () => {
+    const raw = "Title: Math\nMarkdown Content:\ny = 2*x + 3*x*x\n\nTwo **GPU**s";
+    expect(parseSource(raw).blocks).toEqual([
+      { type: "paragraph", example: true, text: "y = 2*x + 3*x*x" },
+      { type: "paragraph", text: "Two GPUs" },
+    ]);
+  });
+
+  test("groups prompt turns without swallowing the paragraph after them", () => {
+    const raw = "Title: Prompt\nMarkdown Content:\n&lt;|role|&gt;user&lt;|end|&gt;\nHello\n\n&lt;|role|&gt;bot&lt;|end|&gt;\nHi\nNext paragraph.";
+    expect(parseSource(raw).blocks).toEqual([
+      { type: "paragraph", example: true, text: "<|role|>user<|end|>\nHello\n\n<|role|>bot<|end|>\nHi" },
+      { type: "paragraph", text: "Next paragraph." },
     ]);
   });
 

@@ -18,7 +18,8 @@ export type DocumentSource = "demo" | "url" | "text" | "agent";
  */
 export type Block =
   /** marked prose */
-  | { type: "paragraph"; text: string }
+  | { type: "paragraph"; text: string; example?: boolean }
+  | { type: "image"; src: string; alt: string }
   /** section heading inside a fetched or pasted document */
   | { type: "heading"; level: 1 | 2 | 3; text: string }
   /** monospace code. `//` comments are dimmed, comments may contain markers */

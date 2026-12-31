@@ -15,6 +15,8 @@ function blockTexts(block: Block): string[] {
     case "note":
     case "hint":
       return [block.text];
+    case "image":
+      return [];
     case "code":
       return block.lines;
     case "diff":

@@ -39,7 +39,7 @@ function Shell() {
   if (!booted) return <Boot />;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />
       <Routes>
         <Route path="/" element={<Home />} />
@@ -94,6 +94,7 @@ function usePaneKeys() {
       if (e.key !== "Escape" && e.key !== "Backspace") return;
       const t = e.target as HTMLElement;
       const tag = (t.tagName || "").toLowerCase();
+      if (t.closest("dialog") || document.querySelector(":popover-open")) return;
       if (tag === "input" || tag === "textarea" || t.isContentEditable) return;
       if (!location.pathname.startsWith("/read/")) return;
       e.preventDefault();

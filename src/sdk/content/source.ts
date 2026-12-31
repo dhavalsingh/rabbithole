@@ -3,8 +3,8 @@
  *
  * The reader wants the original text, not a rewrite. Pasted text is split into
  * paragraphs; fetched pages arrive as markdown (Jina Reader) and are parsed with
- * `marked`, then flattened losslessly: headings, paragraphs, code, quotes, lists,
- * tables. Link text is kept and its url dropped, images vanish, Wikipedia-style
+ * `marked`, then flattened into blocks: headings, paragraphs, code, quotes, lists,
+ * tables and remote images. Link text is kept and its url dropped, Wikipedia-style
  * citation links (`[1]`) are removed, emphasis marks go.
  */
 import { marked, type Token, type Tokens } from "marked";
@@ -26,7 +26,7 @@ export function parseSource(raw: string): ParsedSource {
     title = jina[1]?.trim();
     text = text.slice(jina[0].length).trim();
   }
-  return { title, blocks: markdownToBlocks(text) };
+  return { title, blocks: markdownToBlocks(text, !!jina) };
 }
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
@@ -34,10 +34,18 @@ const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => E
 const CITATION = /^\[?\d+\]?$|^\[?[a-z]\]?$|^note \d+$/i;
 
 /** Inline tokens → plain text. */
-function inlineText(tokens: Token[] | undefined): string {
+function inlineText(tokens: Token[] | undefined, fromReader = false): string {
   if (!tokens) return "";
   let out = "";
-  for (const t of tokens) {
+  for (const [index, t] of tokens.entries()) {
+    // Jina can join emphasized words to the following word, e.g. "**does**work".
+    const previous = tokens[index - 1];
+    if (fromReader && (previous?.type === "strong" || previous?.type === "codespan") && /^(?!s\b)[a-zA-Z]/.test(t.raw)) out += " ";
+    // A multiplication such as 2*x + 3*y can look like Markdown emphasis.
+    if (fromReader && t.type === "em" && t.raw.startsWith("*") && /\d$/.test(out)) {
+      out += t.raw;
+      continue;
+    }
     switch (t.type) {
       case "text":
       case "escape":
@@ -58,7 +66,7 @@ function inlineText(tokens: Token[] | undefined): string {
       case "html":
         break;
       case "br":
-        out += " ";
+        out += "\n";
         break;
       default:
         out += decode((t as { raw?: string }).raw ?? "");
@@ -75,9 +83,60 @@ export function inlineToText(s: string): string {
   return tidy(inlineText(marked.lexer(s).flatMap((t) => (t as Tokens.Paragraph).tokens ?? [])));
 }
 
-export function markdownToBlocks(text: string): Block[] {
+// Some fetched pages lose their code fences. Only separate a leading example
+// with recognizable syntax, never the paragraph that can follow on the next line.
+function exampleLength(lines: string[]): number {
+  const tag = /^"?<(?:\|[\w-]+\||[\w-]+)>/;
+  let i = 0;
+  if (tag.test(lines[0]!)) {
+    while (i < lines.length && tag.test(lines[i]!)) {
+      const header = lines[i++]!;
+      // Token-delimited role headers can have their message on the next line.
+      if (header.endsWith("|>") && i < lines.length && !tag.test(lines[i]!)) i++;
+    }
+    return i;
+  }
+  const statement = /^(?:# |for [\w, ]+ in |with [\w.]+\(|[\w.]+\(.*\)\s*(?:#.*)?$)/;
+  const assignment = /^[\w.]+(?:\[\w+\])?(?:, *\w+)*\s*[-+*/]?=(?!=)/;
+  for (const line of lines) {
+    const continuation = i > 0 && (/^\s/.test(line) || /[+*(]\s*$/.test(lines[i - 1]!));
+    if (!continuation && !statement.test(line) && !assignment.test(line)) break;
+    i++;
+  }
+  return i;
+}
+
+export function markdownToBlocks(text: string, fromReader = false): Block[] {
   const blocks: Block[] = [];
   const push = (b: Block | null) => b && blocks.push(b);
+
+  // A figure can share a markdown paragraph with its introduction or caption.
+  function paragraph(tokens: Token[]) {
+    const flush = (part: Token[]) => {
+      const value = inlineText(part, fromReader).trim();
+      const lines = value.split("\n");
+      const count = fromReader ? exampleLength(lines) : 0;
+      if (count > 0) {
+        const snippet = lines.splice(0, count).join("\n");
+        const last = blocks.at(-1);
+        if (last?.type === "paragraph" && last.example) last.text += "\n\n" + snippet;
+        else push({ type: "paragraph", text: snippet, example: true });
+      }
+      const text = tidy(lines.join(" "));
+      if (text) push({ type: "paragraph", text });
+    };
+    let start = 0;
+    for (const [i, token] of tokens.entries()) {
+      const image = token.type === "link" && token.tokens?.length === 1 ? token.tokens[0] : token;
+      if (image?.type !== "image") continue;
+      const url = URL.parse(image.href);
+      if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+      flush(tokens.slice(start, i));
+      push({ type: "image", src: url.href, alt: decode(image.text) });
+      start = i + 1;
+    }
+    flush(tokens.slice(start));
+  }
 
   const walk = (tokens: Token[]) => {
     for (const t of tokens) {
@@ -88,11 +147,9 @@ export function markdownToBlocks(text: string): Block[] {
           if (s) push({ type: "heading", level: Math.min(3, h.depth) as 1 | 2 | 3, text: s });
           break;
         }
-        case "paragraph": {
-          const s = tidy(inlineText((t as Tokens.Paragraph).tokens));
-          if (s) push({ type: "paragraph", text: s });
+        case "paragraph":
+          paragraph((t as Tokens.Paragraph).tokens);
           break;
-        }
         case "text": {
           // loose list items and blockquote bodies arrive as bare text tokens
           const s = tidy(inlineText((t as Tokens.Text).tokens ?? [t]));
@@ -112,7 +169,7 @@ export function markdownToBlocks(text: string): Block[] {
         case "list": {
           const list = t as Tokens.List;
           list.items.forEach((item, i) => {
-            const s = tidy(inlineText(flattenInline(item.tokens)));
+            const s = tidy(inlineText(flattenInline(item.tokens), fromReader));
             if (s) push({ type: "paragraph", text: `${list.ordered ? `${(Number(list.start) || 1) + i}.` : "•"} ${s}` });
           });
           break;
@@ -151,6 +208,7 @@ export function sourceText(blocks: Block[], max = 12_000): string {
   const parts: string[] = [];
   for (const b of blocks) {
     if (b.type === "paragraph" || b.type === "heading" || b.type === "note") parts.push(b.text);
+    else if (b.type === "image") parts.push(b.alt);
     else if (b.type === "code") parts.push(b.lines.join("\n"));
     else if (b.type === "table") parts.push([b.columns.join(" | "), ...b.rows.map((r) => r.map((c) => c.text).join(" | "))].join("\n"));
   }

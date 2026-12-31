@@ -42,6 +42,8 @@ export function blockText(block: Block, labelFor?: (id: string) => string | unde
     case "note":
     case "hint":
       return strip(block.text, labelFor);
+    case "image":
+      return block.alt;
     case "code":
       return strip(block.lines.join("\n"), labelFor);
     case "diff":
@@ -573,7 +575,7 @@ export function createReader({ store, mutators: m, agent, fetchText = fetchReada
     } else {
       docId = await openInput(src);
     }
-    if (!docId) return null;
+    if (!docId || !terms.length) return docId;
     // start once the document is readable
     const begin = async () => {
       await new Promise<void>((resolve) => {

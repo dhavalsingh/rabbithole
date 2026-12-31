@@ -2,40 +2,117 @@
  * One renderer per document block type. To support a new kind of input (PDF, PR…),
  * add a Block variant in sdk/types.ts, produce it in the sdk, and render it here.
  */
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Marked } from "@/components/marked";
 import { blockText, type Block, type DiffLine } from "@/sdk";
 
 export function Blocks({ blocks }: { blocks: Block[] }) {
+  const images = blocks.filter((b) => b.type === "image");
+  const [active, setActive] = useState<number | null>(null);
   return (
-    <div className="flex flex-col gap-4">
-      {blocks.map((b, i) => (
+    <div className="rh-blocks flex flex-col gap-4 wrap-anywhere">
+      {blocks.map((b, i) => b.type === "image" ? (
+        <Figure key={i + b.src} image={b} open={() => setActive(images.indexOf(b))} />
+      ) : (
         <BlockView key={i} block={b} />
       ))}
+      {active !== null && images[active] && (
+        <FigureViewer images={images} index={active} select={setActive} />
+      )}
     </div>
+  );
+}
+
+type ImageBlock = Extract<Block, { type: "image" }>;
+
+function Figure({ image, open }: { image: ImageBlock; open: () => void }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <div className="text-sm text-slate">{image.alt || "Image"} (unavailable)</div>;
+  return (
+    <button onClick={open} className="self-center max-w-full cursor-zoom-in" title="Enlarge image">
+      <img src={image.src} alt={image.alt || "Article image"} referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(true)} />
+    </button>
+  );
+}
+
+function FigureViewer({ images, index, select }: { images: ImageBlock[]; index: number; select: (i: number | null) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const current = images[index]!;
+  const move = (step: number) => {
+    setZoom(false);
+    select((index + step + images.length) % images.length);
+  };
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Article images"
+      className="m-auto max-h-[95dvh] max-w-[95vw] rounded-lg bg-paper text-ink backdrop:bg-black/60"
+      onClose={() => select(null)}
+      onClick={(e) => { if (e.target === e.currentTarget) ref.current?.close(); }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") move(-1);
+        if (e.key === "ArrowRight") move(1);
+      }}
+    >
+      <div className="flex items-center gap-1 p-2 text-sm [&_button]:max-sm:px-2">
+        {images.length > 1 && (
+          <>
+            <Button size="nav" variant="nav" onClick={() => move(-1)}>Previous</Button>
+            <span aria-live="polite">{index + 1} / {images.length}</span>
+            <Button size="nav" variant="nav" onClick={() => move(1)}>Next</Button>
+          </>
+        )}
+        <Button className="ml-auto" size="nav" variant="nav" onClick={() => setZoom(!zoom)}>{zoom ? "Fit" : "Zoom"}</Button>
+        <Button size="nav" variant="nav" onClick={() => ref.current?.close()}>Close</Button>
+      </div>
+      <div className="max-h-[80dvh] overflow-auto" key={index}>
+        <button
+          title={zoom ? "Fit image" : "Show full size"}
+          className={zoom ? "block cursor-zoom-out" : "mx-auto block cursor-zoom-in"}
+          onClick={() => setZoom(!zoom)}
+        >
+          <img
+            className={zoom ? "max-w-none" : "max-h-[80dvh] max-w-[95vw] object-contain"}
+            src={current.src} alt={current.alt || "Article image"} referrerPolicy="no-referrer"
+          />
+        </button>
+      </div>
+    </dialog>
   );
 }
 
 function BlockView({ block }: { block: Block }) {
   const context = blockText(block).slice(0, 800);
   switch (block.type) {
-    case "paragraph":
+    case "paragraph": {
+      if (block.example) {
+        return (
+          <pre className="m-0 rounded-lg border border-line bg-paper-2 p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-ink-3">
+            <Marked text={block.text} context={context} />
+          </pre>
+        );
+      }
+      const indent = /^(?:•|\d+\.) /.test(block.text) ? "pl-[1.25em] -indent-[1.25em]" : "";
       return (
-        <p className="m-0 font-serif text-[16px] leading-[1.75] text-ink-2 [text-wrap:pretty]">
+        <p className={`m-0 font-serif text-[18.5px] leading-[1.65] text-ink-2 [text-wrap:pretty] ${indent}`}>
           <Marked text={block.text} context={context} />
         </p>
       );
+    }
     case "heading": {
-      const size = block.level === 1 ? "text-[24px]" : block.level === 2 ? "text-[20px]" : "text-[17px]";
+      const size = block.level === 3 ? "text-[23px]" : "text-[28px]";
       return (
-        <h2 className={`mt-2 mb-0 font-serif ${size} leading-[1.3] font-medium text-ink [text-wrap:pretty]`}>
+        <h2 className={`mt-[1.1em] mb-0 scroll-mt-6 font-serif ${size} leading-[1.2] font-semibold tracking-tight text-ink text-pretty`}>
           <Marked text={block.text} context={context} />
         </h2>
       );
     }
     case "note":
       return (
-        <p className="m-0 font-serif text-[15.5px] leading-[1.7] text-slate [text-wrap:pretty]">
+        <p className="m-0 font-serif text-[17px] leading-[1.7] text-slate [text-wrap:pretty]">
           <Marked text={block.text} context={context} />
         </p>
       );
@@ -64,7 +141,7 @@ function BlockView({ block }: { block: Block }) {
       );
     case "summary":
       return (
-        <div className="flex gap-[18px] rounded-[10px] border border-line bg-paper-2 px-[18px] py-3.5 text-[12.5px] leading-[1.6] text-ink-3">
+        <div className="flex max-sm:flex-col gap-[18px] rounded-[10px] border border-line bg-paper-2 px-[18px] py-3.5 text-[12.5px] leading-[1.6] text-ink-3">
           {block.items.map((it) => (
             <div key={it.k} className="flex-1">
               <span className={`rh-kicker ${it.tone === "warn" ? "text-rust" : "text-accent"}`}>
@@ -76,30 +153,32 @@ function BlockView({ block }: { block: Block }) {
           ))}
         </div>
       );
-    case "table": {
-      const template = block.columns.length === 4 ? "1.4fr .7fr .9fr .6fr" : `repeat(${block.columns.length}, 1fr)`;
+    case "table":
       return (
-        <div className="overflow-hidden rounded-[10px] border border-line text-[13.5px]">
-          <div className="rh-kicker grid gap-x-3 bg-panel px-4 py-[9px] text-muted" style={{ gridTemplateColumns: template }}>
-            {block.columns.map((c) => (
-              <span key={c}>{c}</span>
-            ))}
-          </div>
-          {block.rows.map((row, r) => (
-            <div key={r} className="grid gap-x-3 border-t border-line px-4 py-2.5 text-ink-3" style={{ gridTemplateColumns: template }}>
-              {row.map((cell, c) => (
-                <span
-                  key={c}
-                  className={[cell.mono ? "font-mono" : "", cell.muted ? "text-faint" : "", cell.flag ? "font-semibold text-rust" : ""].join(" ")}
-                >
-                  <Marked text={cell.text} context={context} />
-                </span>
+        <div className="overflow-x-auto rounded-[10px] border border-line text-[13.5px] leading-relaxed text-ink-3">
+          <table className="w-full text-left">
+            <thead className="bg-panel text-slate">
+              <tr>
+                {block.columns.map((c, i) => <th key={i} className="min-w-28 px-3 py-2 align-top">{c}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={r} className="border-t border-line">
+                  {row.map((cell, c) => (
+                    <td
+                      key={c}
+                      className={["px-3 py-2.5 align-top", cell.mono ? "font-mono" : "", cell.muted ? "text-slate" : "", cell.flag ? "font-semibold text-rust" : ""].join(" ")}
+                    >
+                      <Marked text={cell.text} context={context} />
+                    </td>
+                  ))}
+                </tr>
               ))}
-            </div>
-          ))}
+            </tbody>
+          </table>
         </div>
       );
-    }
   }
 }
 
