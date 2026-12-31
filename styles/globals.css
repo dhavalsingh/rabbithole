@@ -5,8 +5,8 @@
  * Use them as Tailwind utilities: text-ink, bg-paper, border-line, animate-fade-up …
  */
 @theme {
-  --font-sans: "Space Grotesk", system-ui, sans-serif;
-  --font-serif: "Newsreader", Georgia, serif;
+  --font-sans: "Space Grotesk Variable", system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, serif;
   --font-mono: ui-monospace, Menlo, monospace;
 
   /* text */
@@ -62,7 +62,6 @@
 
   /* layout constants shared by the top bar, the agent drawer and the pane strip */
   --spacing-topbar: 52px;
-  --spacing-pane: 620px;
   --spacing-spine: 46px;
   --spacing-drawer: 300px;
 
@@ -171,6 +170,10 @@
     text-decoration-thickness: 1.5px;
     text-underline-offset: 4px;
     cursor: pointer;
+  }
+  .rh-blocks .rh-term {
+    color: var(--color-accent);
+    text-decoration-color: currentColor;
   }
   .rh-term:hover {
     color: var(--color-accent);

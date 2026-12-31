@@ -20,6 +20,10 @@ const result = await Bun.build({
   },
 });
 
+for (const font of ["space-grotesk", "newsreader"]) {
+  await Bun.write(path.join(outdir, font + "-license.txt"), Bun.file(`node_modules/@fontsource-variable/${font}/LICENSE`));
+}
+
 for (const output of result.outputs) {
   console.log(` ${path.relative(process.cwd(), output.path)}  ${(output.size / 1024).toFixed(1)} KB`);
 }
